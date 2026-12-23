@@ -167,12 +167,25 @@ def role_of(path):
     stem = pathlib.Path(path).stem
     return stem[len("state_"):].rsplit("_", 2)[0] if stem.startswith("state_") else stem
 
-# statistical estimators
 def E_central(st, m, n):
-    """Eq. (125): -ln median_b lambda^(b,m)_n."""
-    v = [lam(r, m, n) for r in outer(st)]
-    v = [x for x in v if np.isfinite(x)]
-    return float(-np.log(np.median(v))) if v else np.nan
+    """Eq. (125): -ln median_b lambda^(b,m) where
+    lambda^(b,m) = median over inner draws b' of lambda^(b,b',m)."""
+    inner_medians = []
+    for inner in st.get("inner") or []:
+        v = [lam(r, m, n) for r in inner if ok(r)]
+        v = [x for x in v if np.isfinite(x)]
+        if v:
+            inner_medians.append(float(np.median(v)))
+    return float(-np.log(np.median(inner_medians))) if inner_medians else np.nan
+
+
+def E_err(st, m, n):
+    """Eq. (124): population std of E^(b,m) samples (Eq. 126)."""
+    s = E_samples(st, m, n)
+    s = s[np.isfinite(s)]
+    if s.size < 2:
+        return np.nan
+    return float(np.sqrt(np.mean(s ** 2) - np.mean(s) ** 2))
 
 def E_samples(st, m, n):
     """Eq. (126): -ln median_b' lambda^(b,b',m)_n, one per outer draw."""
@@ -182,14 +195,6 @@ def E_samples(st, m, n):
         v = [x for x in v if np.isfinite(x)]
         out.append(-np.log(np.median(v)) if v else np.nan)
     return np.asarray(out, float)
-
-def E_err(st, m, n):
-    """Eq. (124), population variance over outer samples."""
-    s = E_samples(st, m, n)
-    s = s[np.isfinite(s)]
-    if s.size < 2:
-        return np.nan
-    return float(np.std(s, ddof=1)) if s.size >= 2 else np.nan
 
 def E_samples_mean(st, m, n):
     """Sample-mean estimator: -ln of the largest surviving lambda per outer draw."""
